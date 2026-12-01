@@ -7,6 +7,8 @@ import {
   within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RealtimeEvent } from "@/lib/realtime/types";
 import type { PresenceMember } from "@/lib/realtime/ably-browser-client";
@@ -306,6 +308,51 @@ describe("chat channel presentation", () => {
     });
     expect(await screen.findByText("안녕하세요")).toBeVisible();
     expect(screen.getByRole("combobox", { name: "메시지" })).toBe(input);
+  });
+  it("hydrates the server's metadata skeleton even when another boundary filled the nav cache first", async () => {
+    // 서버에서는 채널이 앱 틀의 목록보다 먼저 끝날 수 있고, 브라우저에서는 레일이 먼저 수화되며 캐시를 채운다.
+    const ui = (client: QueryClient) => (
+      <QueryClientProvider client={client}>
+        <ChannelScreen data={view()} send={vi.fn()} />
+      </QueryClientProvider>
+    );
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(ui(new QueryClient()));
+    document.body.append(container);
+    expect(
+      within(container).getByRole("status", {
+        name: "메시지 표시 정보를 불러오고 있어요",
+      }),
+    ).toBeInTheDocument();
+    const browser = new QueryClient();
+    browser.setQueryData(["chat", "nav"], {
+      chatToasts: true,
+      tabBadge: true,
+      filesEnabled: true,
+      callsEnabled: false,
+      calls: [],
+      myCall: null,
+      spaces: [],
+      directMessages: [],
+      myStatus: "online",
+      blockedUserIds: [],
+      meetings: [],
+      now: "2026-10-08T03:00:00.000Z",
+    });
+    const recoverable = vi.fn();
+    const root = await act(async () =>
+      hydrateRoot(container, ui(browser), { onRecoverableError: recoverable }),
+    );
+    try {
+      expect(await within(container).findByText("안녕하세요")).toBeVisible();
+      expect(
+        within(container).getByRole("button", { name: "파일 올리기" }),
+      ).toBeEnabled();
+      expect(recoverable).not.toHaveBeenCalled();
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
   });
   it("offers the current channel mute setting in its header and refreshes only after success", async () => {
     setup();
