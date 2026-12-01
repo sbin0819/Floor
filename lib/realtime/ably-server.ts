@@ -74,5 +74,7 @@ export function createAblyPublisher(
 
 export async function createAblyRestClient(key: string): Promise<Rest> {
   const { Rest } = await import("ably");
-  return new Rest({ key, logLevel: 0 });
+  // Node 기본값인 msgpack의 batchPublish는 본문을 sparse로 인코딩해 null 필드를 지운다.
+  // 브라우저 스키마는 replyTo·editedAt 같은 null 필드를 요구하므로 JSON으로 보낸다.
+  return new Rest({ key, logLevel: 0, useBinaryProtocol: false });
 }

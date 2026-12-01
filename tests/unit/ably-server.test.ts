@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseEnv } from "@/lib/env";
 import {
   createAblyPublisher,
+  createAblyRestClient,
   type AblyRestPublisherClient,
 } from "@/lib/realtime/ably-server";
 import { noopRealtime } from "@/lib/realtime/noop";
@@ -14,6 +15,14 @@ import type { RealtimeEvent } from "@/lib/realtime/types";
 
 const environment = vi.hoisted(() => ({
   key: undefined as string | undefined,
+}));
+const ably = vi.hoisted(() => ({ restOptions: [] as unknown[] }));
+vi.mock("ably", () => ({
+  Rest: class {
+    constructor(options: unknown) {
+      ably.restOptions.push(options);
+    }
+  },
 }));
 vi.mock("@/lib/env", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/env")>();
@@ -228,6 +237,14 @@ describe("Ably server publishing", () => {
     expect(getRealtimePublisher()).toBe(getRealtimePublisher());
     environment.key = undefined;
     expect(getRealtimePublisher()).toBe(noopRealtime);
+  });
+  it("sends REST bodies as JSON so batch publishing keeps null fields", async () => {
+    // msgpack 형식의 batchPublish는 null 값을 빼고 보내서 브라우저의 이벤트 검증이 실패한다.
+    ably.restOptions.length = 0;
+    await createAblyRestClient("fake.key:test-only");
+    expect(ably.restOptions).toEqual([
+      { key: "fake.key:test-only", logLevel: 0, useBinaryProtocol: false },
+    ]);
   });
   it("parses the optional server key without requiring it for builds", () => {
     expect(parseEnv({}).ABLY_API_KEY).toBeUndefined();
